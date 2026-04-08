@@ -1,0 +1,6 @@
+numpy
+pandas
+opencv-python
+jupyterlab
+vpython
+setuptools
