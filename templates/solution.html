@@ -1,0 +1,573 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rubik's Cube Solver – Solution</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <!-- Three.js from CDN (moved to head for reliability) -->
+    <script src="https://cdn.jsdelivr.net/npm/three@0.155.0/build/three.min.js"></script>
+    <style>
+        /* ── Layout ───────────────────────────────────────── */
+        body { overflow: hidden; }
+
+        .solution-layout {
+            display: grid;
+            grid-template-columns: 1fr 300px;
+            grid-template-rows: 1fr auto;
+            height: 100vh;
+            gap: 0;
+        }
+
+        /* ── 3-D canvas ──────────────────────────────────── */
+        #threeCanvas {
+            display: block;
+            width: 100%;
+            height: 100%;
+        }
+
+        .canvas-wrapper {
+            position: relative;
+            overflow: hidden;
+            background: radial-gradient(ellipse at 40% 40%, #0f0c29 0%, #302b63 50%, #24243e 100%);
+        }
+
+        /* ── Right panel ─────────────────────────────────── */
+        .right-panel {
+            background: rgba(10,8,30,.95);
+            border-left: 1px solid rgba(255,255,255,.07);
+            display: flex;
+            flex-direction: column;
+            padding: 0;
+            overflow: hidden;
+        }
+
+        .panel-header {
+            padding: 20px 18px 14px;
+            border-bottom: 1px solid rgba(255,255,255,.06);
+        }
+
+        .panel-title {
+            font-size: .7rem;
+            font-weight: 700;
+            letter-spacing: .12em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 6px;
+        }
+
+        .step-counter {
+            font-size: 1.5rem;
+            font-weight: 700;
+            color: var(--text-primary);
+            font-family: 'Inter', monospace;
+        }
+
+        .step-counter span {
+            color: #6366f1;
+        }
+
+        /* Move list */
+        .move-list-wrapper {
+            flex: 1;
+            overflow-y: auto;
+            padding: 10px 10px 10px 14px;
+        }
+
+        .move-list-wrapper::-webkit-scrollbar { width: 4px; }
+        .move-list-wrapper::-webkit-scrollbar-track { background: transparent; }
+        .move-list-wrapper::-webkit-scrollbar-thumb { background: rgba(99,102,241,.35); border-radius: 4px; }
+
+        .move-item {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+            padding: 7px 10px;
+            border-radius: 8px;
+            margin-bottom: 3px;
+            font-size: .82rem;
+            color: var(--text-muted);
+            transition: all .2s;
+        }
+
+        .move-item.done {
+            color: rgba(255,255,255,.35);
+            text-decoration: line-through;
+        }
+
+        .move-item.current {
+            background: rgba(99,102,241,.2);
+            border: 1px solid rgba(99,102,241,.4);
+            color: #fff;
+            box-shadow: 0 0 12px rgba(99,102,241,.25);
+        }
+
+        .move-item.current .move-badge {
+            background: #6366f1;
+            color: #fff;
+        }
+
+        .move-badge {
+            width: 32px;
+            height: 32px;
+            border-radius: 8px;
+            background: rgba(255,255,255,.08);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-weight: 800;
+            font-size: .85rem;
+            flex-shrink: 0;
+        }
+
+        .move-desc {
+            flex: 1;
+        }
+
+        .move-num {
+            font-size: .65rem;
+            color: var(--text-muted);
+            margin-bottom: 1px;
+        }
+
+        .move-name {
+            font-weight: 600;
+        }
+
+        /* ── Bottom controls bar ────────────────────────── */
+        .controls-bar {
+            grid-column: 1 / -1;
+            background: rgba(8,6,25,.98);
+            border-top: 1px solid rgba(255,255,255,.07);
+            padding: 14px 24px;
+            display: flex;
+            align-items: center;
+            gap: 16px;
+        }
+
+        .ctrl-group {
+            display: flex;
+            align-items: center;
+            gap: 10px;
+        }
+
+        .ctrl-separator {
+            width: 1px;
+            height: 32px;
+            background: rgba(255,255,255,.1);
+        }
+
+        /* Icon buttons */
+        .btn-icon {
+            width: 42px;
+            height: 42px;
+            border-radius: 10px;
+            border: 1.5px solid rgba(255,255,255,.12);
+            background: rgba(255,255,255,.05);
+            color: var(--text-primary);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            cursor: pointer;
+            transition: all .15s;
+            font-size: 1rem;
+        }
+
+        .btn-icon:hover:not(:disabled) {
+            background: rgba(99,102,241,.2);
+            border-color: rgba(99,102,241,.5);
+        }
+
+        .btn-icon:disabled { opacity: .4; cursor: not-allowed; }
+
+        /* Play/pause */
+        #btnPlayPause {
+            width: 52px;
+            height: 52px;
+            border-radius: 50%;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            border: none;
+            padding: 0;
+            color: #fff;
+            font-size: 1.2rem;
+            cursor: pointer;
+            box-shadow: 0 4px 18px rgba(99,102,241,.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            transition: transform .15s, box-shadow .15s;
+        }
+
+        #btnPlayPause:hover { transform: scale(1.08); box-shadow: 0 6px 24px rgba(99,102,241,.7); }
+        #btnPlayPause:active { transform: scale(.96); }
+
+        #iconPlay {
+            transform: translateX(2px);
+        }
+
+        /* Speed slider */
+        .speed-label {
+            font-size: .75rem;
+            color: var(--text-muted);
+            white-space: nowrap;
+        }
+
+        #speedSlider {
+            -webkit-appearance: none;
+            appearance: none;
+            width: 120px;
+            height: 4px;
+            border-radius: 2px;
+            background: rgba(255,255,255,.15);
+            outline: none;
+        }
+
+        #speedSlider::-webkit-slider-thumb {
+            -webkit-appearance: none;
+            width: 16px; height: 16px;
+            border-radius: 50%;
+            background: #6366f1;
+            cursor: pointer;
+            box-shadow: 0 0 6px rgba(99,102,241,.6);
+        }
+
+        #speedDisplay {
+            font-size: .78rem;
+            font-weight: 700;
+            color: #818cf8;
+            min-width: 30px;
+        }
+
+        /* Return button */
+        .btn-return {
+            margin-left: auto;
+            padding: 10px 18px;
+            border-radius: 10px;
+            border: 1.5px solid rgba(99,102,241,.35);
+            background: rgba(99,102,241,.08);
+            color: #818cf8;
+            font-size: .82rem;
+            font-weight: 600;
+            cursor: pointer;
+            transition: all .15s;
+            text-decoration: none;
+            display: flex;
+            align-items: center;
+            gap: 6px;
+        }
+
+        .btn-return:hover {
+            background: rgba(99,102,241,.2);
+            border-color: rgba(99,102,241,.6);
+        }
+
+        /* Solved banner */
+        #solvedBanner {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            background: rgba(16,185,129,.15);
+            backdrop-filter: blur(12px);
+            border: 1px solid rgba(16,185,129,.4);
+            border-radius: 20px;
+            padding: 28px 44px;
+            text-align: center;
+            z-index: 10;
+        }
+
+        #solvedBanner h2 {
+            font-size: 2rem;
+            color: #10b981;
+            margin-bottom: 8px;
+        }
+
+        #solvedBanner p {
+            font-size: .9rem;
+            color: var(--text-muted);
+        }
+
+        /* SVG icons */
+        .icon-svg { width: 20px; height: 20px; fill: currentColor; }
+    </style>
+</head>
+<body>
+<div id="errorOverlay" style="display:none; position:fixed; top:0; left:0; width:100%; height:100%; background:rgba(0,0,0,0.8); color:red; z-index:9999; padding:20px; font-family:monospace; white-space:pre-wrap; overflow:auto;"></div>
+<script>
+    window.addEventListener('error', function(e) {
+        document.getElementById('errorOverlay').style.display = 'block';
+        document.getElementById('errorOverlay').innerText += e.message + '\n' + e.filename + ':' + e.lineno + ':' + e.colno + '\n' + (e.error ? e.error.stack : '') + '\n\n';
+    });
+    window.addEventListener('unhandledrejection', function(e) {
+        document.getElementById('errorOverlay').style.display = 'block';
+        document.getElementById('errorOverlay').innerText += 'Unhandled Promise Rejection: ' + e.reason + '\n\n';
+    });
+</script>
+
+<!-- Data injected from Flask -->
+<script>
+    const SOLUTION    = {{ solution_json | safe }};
+    const FACE_COLORS = {{ face_colors_json | safe }};
+    const ALL_LABELS  = {{ all_labels_json | safe }};
+</script>
+
+<div class="solution-layout">
+
+    <!-- 3-D canvas area -->
+    <div class="canvas-wrapper" id="canvasWrapper">
+        <canvas id="threeCanvas"></canvas>
+        <div id="solvedBanner">
+            <h2>🎉 Solved!</h2>
+            <p>All moves applied. Scan a new cube to start again.</p>
+        </div>
+    </div>
+
+    <!-- Right: Move list -->
+    <div class="right-panel">
+        <div class="panel-header">
+            <div class="panel-title">Solution Moves</div>
+            <div class="step-counter">
+                Step <span id="stepCurrent">0</span>
+                <span style="color:var(--text-muted);font-size:1rem;font-weight:400"> / </span>
+                <span id="stepTotal">{{ '?' }}</span>
+            </div>
+        </div>
+        <div class="move-list-wrapper">
+            <div id="moveList"></div>
+        </div>
+    </div>
+
+    <!-- Bottom controls -->
+    <div class="controls-bar">
+        <div class="ctrl-group">
+            <button class="btn-icon" id="btnPrev" title="Previous step (←)">
+                <svg class="icon-svg" viewBox="0 0 24 24"><path d="M6 6h2v12H6zm3.5 6 8.5 6V6z"/></svg>
+            </button>
+            <button id="btnPlayPause" title="Play / Pause (Space)">
+                <svg id="iconPlay"  class="icon-svg" viewBox="0 0 24 24"><path d="M8 5v14l11-7z"/></svg>
+                <svg id="iconPause" class="icon-svg" viewBox="0 0 24 24" style="display:none"><path d="M6 19h4V5H6v14zm8-14v14h4V5h-4z"/></svg>
+            </button>
+            <button class="btn-icon" id="btnNext" title="Next step (→)">
+                <svg class="icon-svg" viewBox="0 0 24 24"><path d="M6 18l8.5-6L6 6v12zm2.5-6 5.5 4V8z" style="display:none"/>
+                <path d="M16 6h-2v12h2zm-11 0v12l8.5-6z" transform="scale(-1,1) translate(-24,0)"/></svg>
+            </button>
+        </div>
+
+        <div class="ctrl-separator"></div>
+
+        <div class="ctrl-group">
+            <span class="speed-label">Speed</span>
+            <input type="range" id="speedSlider" min="1" max="10" value="4" step="1">
+            <span id="speedDisplay">1×</span>
+        </div>
+
+        <a href="/" class="btn-return">
+            <svg class="icon-svg" viewBox="0 0 24 24"><path d="M20 11H7.83l5.59-5.59L12 4l-8 8 8 8 1.41-1.41L7.83 13H20v-2z"/></svg>
+            Scan New Cube
+        </a>
+    </div>
+
+</div>
+
+<!-- Application Scripts -->
+<script src="{{ url_for('static', filename='js/rubiks_three.js') }}"></script>
+<script>
+// ============================================================
+// Move name helpers
+// ============================================================
+const MOVE_FULL = {
+    "U":"Top face (↺)", "D":"Bottom face (↺)",
+    "F":"Front face (↺)", "B":"Back face (↺)",
+    "R":"Right face (↺)", "L":"Left face (↺)",
+    "UD":"Mid horizontal (↺)", "FB":"Mid frontal (↺)", "RL":"Mid sagittal (↺)"
+};
+
+function moveName(move, n) {
+    const suffix = n === 2 ? "180°" : n === 3 ? "↻ (3×)" : "90°";
+    return `${MOVE_FULL[move] || move}  ${suffix}`;
+}
+
+// Build UI move list
+const moveListEl  = document.getElementById("moveList");
+const stepCurEl   = document.getElementById("stepCurrent");
+const stepTotEl   = document.getElementById("stepTotal");
+stepTotEl.textContent = SOLUTION.length;
+
+SOLUTION.forEach(([move, n], i) => {
+    const el = document.createElement("div");
+    el.className = "move-item";
+    el.id = `mi-${i}`;
+    el.innerHTML = `
+        <div class="move-badge">${move}</div>
+        <div class="move-desc">
+            <div class="move-num">#${i+1}</div>
+            <div class="move-name">${moveName(move, n)}</div>
+        </div>
+    `;
+    moveListEl.appendChild(el);
+});
+
+// ============================================================
+// Three.js scene + cube
+// ============================================================
+const wrapper = document.getElementById("canvasWrapper");
+const canvasEl = document.getElementById("threeCanvas");
+
+const renderer = new THREE.WebGLRenderer({ canvas: canvasEl, antialias: true, alpha: true });
+renderer.setPixelRatio(window.devicePixelRatio);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+
+const scene  = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(45, 1, 0.1, 100);
+camera.position.set(4, 3.5, 5);
+camera.lookAt(0, 0, 0);
+
+// Lights
+scene.add(new THREE.AmbientLight(0xffffff, 0.7));
+const dLight = new THREE.DirectionalLight(0xffffff, 0.8);
+dLight.position.set(5, 8, 6);
+scene.add(dLight);
+
+function resize() {
+    const w = wrapper.clientWidth, h = wrapper.clientHeight;
+    renderer.setSize(w, h);
+    camera.aspect = w / h;
+    camera.updateProjectionMatrix();
+}
+resize();
+window.addEventListener("resize", resize);
+
+// Build cube
+const cube = new RubiksCube(scene, FACE_COLORS, ALL_LABELS);
+
+// Slow rotate when idle
+let autoRotate = true;
+
+// ============================================================
+// Animation state machine
+// ============================================================
+let stepIndex   = 0;       // which move we are about to execute
+let isPlaying   = false;
+let isAnimating = false;
+
+// Speed: slider 1-10 → duration 1400ms down to 200ms
+function moveDuration() {
+    const s = parseInt(document.getElementById("speedSlider").value);
+    return Math.round(1400 - (s - 1) * (1200 / 9));
+}
+
+function updateSpeedDisplay() {
+    const s = parseInt(document.getElementById("speedSlider").value);
+    const speeds = ["0.5×","0.6×","0.7×","0.8×","1×","1.2×","1.5×","2×","2.5×","3×"];
+    document.getElementById("speedDisplay").textContent = speeds[s - 1] || s + "×";
+}
+
+document.getElementById("speedSlider").addEventListener("input", updateSpeedDisplay);
+updateSpeedDisplay();
+
+function highlightStep(idx) {
+    document.querySelectorAll(".move-item").forEach((el, i) => {
+        el.classList.remove("current", "done");
+        if (i < idx)  el.classList.add("done");
+        if (i === idx) el.classList.add("current");
+    });
+    stepCurEl.textContent = idx;
+    // Scroll the current item into view
+    const cur = document.getElementById(`mi-${idx}`);
+    if (cur) cur.scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+
+function setPlayingUI(playing) {
+    document.getElementById("iconPlay").style.display  = playing ? "none" : "block";
+    document.getElementById("iconPause").style.display = playing ? "block" : "none";
+}
+
+async function playNextStep() {
+    if (stepIndex >= SOLUTION.length) { onSolved(); return; }
+    if (isAnimating) return;
+    isAnimating = true;
+    autoRotate  = false;
+
+    const [move, n] = SOLUTION[stepIndex];
+    highlightStep(stepIndex);
+    stepIndex++;
+
+    await cube.animateMove(move, n, moveDuration());
+    isAnimating = false;
+
+    if (isPlaying) {
+        setTimeout(playNextStep, 80);
+    }
+}
+
+function togglePlay() {
+    if (stepIndex >= SOLUTION.length) return;
+    isPlaying = !isPlaying;
+    setPlayingUI(isPlaying);
+    if (isPlaying) playNextStep();
+}
+
+function stepForward() {
+    if (stepIndex >= SOLUTION.length || isAnimating) return;
+    isPlaying = false;
+    setPlayingUI(false);
+    playNextStep();
+}
+
+function stepBackward() {
+    if (stepIndex === 0 || isAnimating) return;
+    isPlaying = false;
+    setPlayingUI(false);
+    stepIndex--;
+    isAnimating = true;
+    autoRotate = false;
+
+    const [move, n] = SOLUTION[stepIndex];
+    // Invert: apply (4-n) times to reverse
+    const invN = (4 - n) % 4;
+    highlightStep(stepIndex - 1);
+
+    cube.animateMove(move, invN === 0 ? 4 : invN, moveDuration()).then(() => {
+        isAnimating = false;
+        stepCurEl.textContent = stepIndex;
+    });
+}
+
+function onSolved() {
+    isPlaying = false;
+    setPlayingUI(false);
+    document.getElementById("solvedBanner").style.display = "block";
+    autoRotate = true;
+}
+
+// Button wiring
+document.getElementById("btnPlayPause").addEventListener("click", togglePlay);
+document.getElementById("btnNext").addEventListener("click", stepForward);
+document.getElementById("btnPrev").addEventListener("click", stepBackward);
+
+document.addEventListener("keydown", e => {
+    if (e.code === "Space") { e.preventDefault(); togglePlay(); }
+    if (e.code === "ArrowRight") stepForward();
+    if (e.code === "ArrowLeft")  stepBackward();
+});
+
+// ============================================================
+// Render loop
+// ============================================================
+const clock = new THREE.Clock();
+function animate() {
+    requestAnimationFrame(animate);
+    const dt = clock.getDelta();
+    if (autoRotate) {
+        scene.rotation.y += 0.004;
+    }
+    cube.update(dt);
+    renderer.render(scene, camera);
+}
+animate();
+highlightStep(-1);
+</script>
+</body>
+</html>

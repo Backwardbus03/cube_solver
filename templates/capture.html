@@ -1,0 +1,864 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Rubik's Cube Solver – Capture</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    <style>
+        /* ── Layout ─────────────────────────────────────── */
+        .capture-layout {
+            display: grid;
+            grid-template-columns: 1fr 340px;
+            gap: 24px;
+            align-items: start;
+            max-width: 1100px;
+            margin: 0 auto;
+            padding: 24px 16px;
+        }
+
+        /* ── Camera panel ────────────────────────────────── */
+        .camera-panel {
+            position: relative;
+            border-radius: 20px;
+            overflow: hidden;
+            background: #0a0a0a;
+            box-shadow: 0 0 40px rgba(99,102,241,.25);
+            border: 1px solid rgba(99,102,241,.25);
+        }
+
+        .camera-wrapper {
+            position: relative;
+            width: 100%;
+            aspect-ratio: 4/3;
+        }
+
+        #videoEl {
+            width: 100%;
+            height: 100%;
+            object-fit: cover;
+            display: block;
+            /* No CSS mirror – show real orientation for accurate colour detection */
+        }
+
+        #overlayCanvas {
+            position: absolute;
+            inset: 0;
+            width: 100%;
+            height: 100%;
+            pointer-events: none;
+            /* No CSS mirror – coordinates match un-flipped video */
+        }
+
+        .camera-footer {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 14px 18px;
+            background: rgba(10,10,20,.85);
+            border-top: 1px solid rgba(255,255,255,.06);
+        }
+
+        /* ── Side panel ──────────────────────────────────── */
+        .side-panel {
+            display: flex;
+            flex-direction: column;
+            gap: 16px;
+        }
+
+        /* Progress tracker */
+        .progress-card {
+            background: rgba(255,255,255,.04);
+            border: 1px solid rgba(255,255,255,.09);
+            border-radius: 16px;
+            padding: 20px;
+        }
+
+        .progress-title {
+            font-size: .75rem;
+            font-weight: 600;
+            letter-spacing: .1em;
+            text-transform: uppercase;
+            color: var(--text-muted);
+            margin-bottom: 14px;
+        }
+
+        .face-dots {
+            display: flex;
+            gap: 8px;
+        }
+
+        .face-dot {
+            flex: 1;
+            height: 36px;
+            border-radius: 8px;
+            background: rgba(255,255,255,.07);
+            border: 1.5px solid rgba(255,255,255,.12);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: .7rem;
+            font-weight: 700;
+            color: var(--text-muted);
+            transition: all .3s ease;
+        }
+
+        .face-dot.captured {
+            background: rgba(16,185,129,.18);
+            border-color: rgba(16,185,129,.5);
+            color: #10b981;
+        }
+
+        .face-dot.active {
+            background: rgba(99,102,241,.2);
+            border-color: rgba(99,102,241,.7);
+            color: #818cf8;
+            box-shadow: 0 0 10px rgba(99,102,241,.35);
+            animation: pulse-ring 1.5s ease infinite;
+        }
+
+        @keyframes pulse-ring {
+            0%, 100% { box-shadow: 0 0 8px rgba(99,102,241,.3); }
+            50% { box-shadow: 0 0 16px rgba(99,102,241,.6); }
+        }
+
+        /* Instruction card */
+        .instruction-card {
+            background: rgba(255,255,255,.04);
+            border: 1px solid rgba(255,255,255,.09);
+            border-radius: 16px;
+            padding: 20px;
+        }
+
+        .face-label-badge {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            margin-bottom: 10px;
+        }
+
+        .face-color-swatch {
+            width: 22px;
+            height: 22px;
+            border-radius: 6px;
+            border: 1.5px solid rgba(255,255,255,.15);
+        }
+
+        .face-name {
+            font-size: 1.1rem;
+            font-weight: 700;
+            color: var(--text-primary);
+        }
+
+        .rotation-hint {
+            font-size: .82rem;
+            color: var(--text-muted);
+            line-height: 1.5;
+            padding: 10px 12px;
+            background: rgba(99,102,241,.08);
+            border-left: 3px solid rgba(99,102,241,.5);
+            border-radius: 0 8px 8px 0;
+            margin-top: 8px;
+        }
+
+        /* Compass */
+        .compass-grid {
+            display: grid;
+            grid-template-columns: 50px 60px 50px;
+            grid-template-rows: 50px 60px 50px;
+            gap: 5px;
+            place-items: center;
+            margin: 14px auto;
+            width: fit-content;
+        }
+
+        .compass-cell {
+            width: 100%;
+            height: 100%;
+            border-radius: 8px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: .8rem;
+            font-weight: 700;
+            border: 1.5px solid rgba(255,255,255,.12);
+            color: #fff;
+        }
+
+        .compass-cell.current {
+            border-color: #6366f1;
+            box-shadow: 0 0 12px rgba(99,102,241,.5);
+            font-size: 1rem;
+        }
+
+        .compass-cell.empty {
+            background: transparent;
+            border: none;
+        }
+
+        /* Live labels overlay card */
+        .live-grid-card {
+            background: rgba(255,255,255,.04);
+            border: 1px solid rgba(255,255,255,.09);
+            border-radius: 16px;
+            padding: 16px;
+        }
+
+        .mini-cube-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 4px;
+            max-width: 120px;
+            margin: 8px auto 0;
+        }
+
+        .mini-sticker {
+            aspect-ratio: 1;
+            border-radius: 4px;
+            border: 1.5px solid rgba(255,255,255,.15);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            font-size: .6rem;
+            font-weight: 800;
+            background: rgba(255,255,255,.05);
+            transition: background .15s, border-color .15s;
+        }
+
+        /* Controls */
+        .controls-row {
+            display: flex;
+            gap: 10px;
+        }
+
+        .btn-capture {
+            flex: 1;
+            padding: 14px 20px;
+            font-size: .95rem;
+            font-weight: 700;
+            border: none;
+            border-radius: 12px;
+            cursor: pointer;
+            background: linear-gradient(135deg, #6366f1, #8b5cf6);
+            color: #fff;
+            box-shadow: 0 4px 18px rgba(99,102,241,.5);
+            transition: transform .15s, box-shadow .15s, opacity .15s;
+        }
+
+        .btn-capture:hover:not(:disabled) {
+            transform: translateY(-2px);
+            box-shadow: 0 6px 24px rgba(99,102,241,.7);
+        }
+
+        .btn-capture:active:not(:disabled) { transform: translateY(0); }
+        .btn-capture:disabled { opacity: .45; cursor: not-allowed; }
+
+        .btn-redo {
+            padding: 14px 18px;
+            font-size: .85rem;
+            font-weight: 600;
+            border: 1.5px solid rgba(239,68,68,.4);
+            border-radius: 12px;
+            cursor: pointer;
+            background: rgba(239,68,68,.08);
+            color: #f87171;
+            transition: all .15s;
+        }
+
+        .btn-redo:hover:not(:disabled) {
+            background: rgba(239,68,68,.18);
+            border-color: rgba(239,68,68,.7);
+        }
+
+        .btn-redo:disabled { opacity: .35; cursor: not-allowed; }
+
+        /* Flash message */
+        #flashMsg {
+            font-size: .78rem;
+            font-weight: 500;
+            color: #fbbf24;
+            min-height: 20px;
+            text-align: center;
+            transition: opacity .3s;
+        }
+
+        /* Status overlay (solving spinner) */
+        #solvingOverlay {
+            display: none;
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,.75);
+            backdrop-filter: blur(6px);
+            z-index: 100;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            gap: 20px;
+        }
+
+        #solvingOverlay.active { display: flex; }
+
+        .spinner {
+            width: 56px;
+            height: 56px;
+            border: 4px solid rgba(99,102,241,.25);
+            border-top-color: #6366f1;
+            border-radius: 50%;
+            animation: spin 1s linear infinite;
+        }
+
+        @keyframes spin { to { transform: rotate(360deg); } }
+
+        .solving-text {
+            font-size: 1.1rem;
+            font-weight: 600;
+            color: var(--text-primary);
+        }
+
+        /* Error toast */
+        #errorToast {
+            display: none;
+            position: fixed;
+            bottom: 28px;
+            left: 50%;
+            transform: translateX(-50%);
+            background: rgba(239,68,68,.15);
+            border: 1px solid rgba(239,68,68,.45);
+            backdrop-filter: blur(8px);
+            color: #f87171;
+            padding: 12px 22px;
+            border-radius: 12px;
+            font-size: .88rem;
+            font-weight: 500;
+            z-index: 200;
+            max-width: 480px;
+            text-align: center;
+        }
+    </style>
+</head>
+<body>
+
+<!-- Solving overlay -->
+<div id="solvingOverlay">
+    <div class="spinner"></div>
+    <p class="solving-text">Generating solution…</p>
+</div>
+
+<!-- Error toast -->
+<div id="errorToast"></div>
+
+<!-- Header -->
+<header class="app-header">
+    <div class="header-inner">
+        <div class="logo">
+            <span class="logo-cube">&#9632;</span>
+            <span class="logo-text">Cube<span class="logo-accent">Solver</span></span>
+        </div>
+        <p class="header-sub">Point your camera at each face and press Capture</p>
+    </div>
+</header>
+
+<!-- Main content -->
+<main class="capture-layout">
+
+    <!-- Left: Camera feed -->
+    <div class="camera-panel">
+        <div class="camera-wrapper">
+            <video id="videoEl" autoplay playsinline muted></video>
+            <canvas id="overlayCanvas"></canvas>
+        </div>
+        <div class="camera-footer">
+            <span id="cameraStatus" style="font-size:.78rem;color:var(--text-muted);">Initialising camera…</span>
+            <span id="flashMsg"></span>
+        </div>
+    </div>
+
+    <!-- Right: Controls -->
+    <div class="side-panel">
+
+        <!-- Progress -->
+        <div class="progress-card">
+            <div class="progress-title">Faces Captured</div>
+            <div class="face-dots" id="faceDots">
+                {% for face_label, face_desc in face_names %}
+                <div class="face-dot" id="dot-{{ loop.index0 }}" title="{{ face_desc }}">
+                    {{ face_label }}
+                </div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Current face instruction -->
+        <div class="instruction-card" id="instructionCard">
+            <div class="face-label-badge">
+                <div class="face-color-swatch" id="faceColorSwatch"></div>
+                <span class="face-name" id="faceNameText">–</span>
+            </div>
+            <div class="rotation-hint" id="rotHint">–</div>
+
+            <!-- Compass -->
+            <div class="compass-grid" id="compassGrid">
+                <!-- Built by JS -->
+            </div>
+        </div>
+
+        <!-- Live mini-grid -->
+        <div class="live-grid-card">
+            <div class="progress-title">Live Sticker Detection</div>
+            <div class="mini-cube-grid" id="miniGrid">
+                {% for i in range(9) %}
+                <div class="mini-sticker" id="ms-{{ i }}">?</div>
+                {% endfor %}
+            </div>
+        </div>
+
+        <!-- Controls -->
+        <div class="controls-row">
+            <button id="btnCapture" class="btn-capture" disabled>Capture Face (SPACE)</button>
+            <button id="btnRedo" class="btn-redo" disabled>Redo</button>
+        </div>
+
+    </div>
+</main>
+
+<script>
+// ============================================================
+// Constants & state
+// ============================================================
+const FACE_NAMES  = {{ face_names | tojson }};
+const FACE_COLORS_CSS = {
+    "U": "#f0f0ee", "F": "#e53535", "R": "#2563eb",
+    "B": "#f97316", "L": "#16a34a", "D": "#facc15"
+};
+const FACE_TEXT_COLOR = {
+    "U": "#111", "F": "#fff", "R": "#fff",
+    "B": "#fff", "L": "#fff", "D": "#111"
+};
+const ROTATION_HINTS = [
+    "Tilt the TOP face toward the camera",
+    "Face the camera with the FRONT face",
+    "Rotate cube: RIGHT face toward camera",
+    "Rotate cube: BACK face toward camera",
+    "Rotate cube: LEFT face toward camera",
+    "Tilt the BOTTOM face toward camera"
+];
+const FACE_ADJACENCY = [
+    ["B","F","L","R"],   // U
+    ["U","D","L","R"],   // F
+    ["U","D","F","B"],   // R
+    ["U","D","R","L"],   // B
+    ["U","D","B","F"],   // L
+    ["F","B","L","R"]    // D
+];
+
+let faceIdx       = 0;
+let capturedCount = 0;
+let liveLabels    = Array(9).fill(null);
+let classifyTimer = null;
+let videoStream   = null;
+
+// DOM refs
+const videoEl     = document.getElementById("videoEl");
+const canvas      = document.getElementById("overlayCanvas");
+const ctx         = canvas.getContext("2d");
+const faceDots    = Array.from(document.querySelectorAll(".face-dot"));
+const btnCapture  = document.getElementById("btnCapture");
+const btnRedo     = document.getElementById("btnRedo");
+const flashMsg    = document.getElementById("flashMsg");
+const errorToast  = document.getElementById("errorToast");
+const cameraStatus= document.getElementById("cameraStatus");
+
+// ============================================================
+// Camera init
+// ============================================================
+async function initCamera() {
+    try {
+        videoStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: "environment", width: { ideal: 1280 }, height: { ideal: 720 } }
+        });
+        videoEl.srcObject = videoStream;
+        videoEl.onloadedmetadata = () => {
+            cameraStatus.textContent = "Camera active";
+            btnCapture.disabled = false;
+            startClassifyLoop();
+            resizeCanvas();
+        };
+    } catch (err) {
+        cameraStatus.textContent = "Camera access denied – " + err.message;
+    }
+}
+
+function resizeCanvas() {
+    canvas.width  = videoEl.videoWidth  || videoEl.clientWidth;
+    canvas.height = videoEl.videoHeight || videoEl.clientHeight;
+}
+
+window.addEventListener("resize", resizeCanvas);
+
+// ============================================================
+// Grid geometry
+// ============================================================
+function getGridGeometry() {
+    const W = canvas.width;
+    const H = canvas.height;
+    const BOX = Math.min(W, H) * 0.5;
+    const sx  = W / 2 - BOX / 2;
+    const sy  = H / 2 - BOX / 2;
+    const step = BOX / 3;
+    return { sx, sy, BOX, step };
+}
+
+function getStickerCenters() {
+    const { sx, sy, BOX, step } = getGridGeometry();
+    const pts = [];
+    for (let r = 0; r < 3; r++)
+        for (let c = 0; c < 3; c++)
+            pts.push([ sx + step / 2 + c * step,  sy + step / 2 + r * step ]);
+    return pts;
+}
+
+// ============================================================
+// Pixel sampling (from hidden off-screen canvas)
+// ============================================================
+const sampleCanvas = document.createElement("canvas");
+const sampleCtx    = sampleCanvas.getContext("2d");
+
+function samplePixels() {
+    if (!videoEl.videoWidth) return null;
+    sampleCanvas.width  = videoEl.videoWidth;
+    sampleCanvas.height = videoEl.videoHeight;
+    // Draw straight – no CSS mirror on the video, so no flip needed here either
+    sampleCtx.drawImage(videoEl, 0, 0);
+
+    const pts = getStickerCenters();
+    const radius = Math.max(8, Math.floor(canvas.width * 0.02));
+    const pixels = pts.map(([px, py]) => {
+        const x1 = Math.max(0, Math.floor(px - radius));
+        const y1 = Math.max(0, Math.floor(py - radius));
+        const w  = Math.min(sampleCanvas.width  - x1, radius * 2);
+        const h  = Math.min(sampleCanvas.height - y1, radius * 2);
+        if (w <= 0 || h <= 0) return { r: 128, g: 128, b: 128 };
+        const data = sampleCtx.getImageData(x1, y1, w, h).data;
+        // Median of all pixels in patch
+        const rs = [], gs = [], bs = [];
+        for (let i = 0; i < data.length; i += 4) {
+            rs.push(data[i]); gs.push(data[i+1]); bs.push(data[i+2]);
+        }
+        rs.sort((a,b)=>a-b); gs.sort((a,b)=>a-b); bs.sort((a,b)=>a-b);
+        const mid = Math.floor(rs.length / 2);
+        return { r: rs[mid], g: gs[mid], b: bs[mid] };
+    });
+    return pixels;
+}
+
+// ============================================================
+// Classify loop
+// ============================================================
+function stopClassifyLoop() {
+    if (classifyTimer) {
+        clearInterval(classifyTimer);
+        classifyTimer = null;
+    }
+}
+
+function startClassifyLoop() {
+    if (classifyTimer) return;  // already running
+    classifyTimer = setInterval(async () => {
+        // Pause sampling when all faces are captured, but DON'T stop the timer
+        // so that redo/reset can resume without needing to restart the loop.
+        if (faceIdx >= 6) return;
+        const pixels = samplePixels();
+        if (!pixels) return;
+
+        try {
+            const res = await fetch("/classify_pixels", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ pixels })
+            });
+            const { labels } = await res.json();
+            liveLabels = labels;
+            drawOverlay(pixels);
+            updateMiniGrid(labels);
+        } catch (_) { /* ignore transient errors */ }
+    }, 120);  // ~8 fps classify
+}
+
+// ============================================================
+// Overlay drawing
+// ============================================================
+function drawOverlay(pixels) {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const { sx, sy, BOX, step } = getGridGeometry();
+    const radius = Math.max(8, Math.floor(canvas.width * 0.02));
+
+    // Outer bounding box
+    ctx.strokeStyle = "#6366f1";
+    ctx.lineWidth   = 3;
+    ctx.strokeRect(sx, sy, BOX, BOX);
+
+    // Grid lines
+    ctx.strokeStyle = "rgba(255,255,255,0.3)";
+    ctx.lineWidth   = 1;
+    for (let i = 1; i < 3; i++) {
+        ctx.beginPath(); ctx.moveTo(sx, sy + i*step); ctx.lineTo(sx+BOX, sy + i*step); ctx.stroke();
+        ctx.beginPath(); ctx.moveTo(sx + i*step, sy); ctx.lineTo(sx + i*step, sy+BOX); ctx.stroke();
+    }
+
+    // Sticker patches
+    const pts = getStickerCenters();
+    pts.forEach(([px, py], idx) => {
+        const label = liveLabels[idx];
+        const x1 = px - radius, y1 = py - radius;
+        const size = radius * 2;
+
+        if (label) {
+            ctx.fillStyle   = FACE_COLORS_CSS[label];
+            ctx.strokeStyle = "rgba(255,255,255,0.8)";
+            ctx.lineWidth   = 1.5;
+            roundRect(ctx, x1, y1, size, size, 5);
+            ctx.fill(); ctx.stroke();
+
+            ctx.fillStyle  = FACE_TEXT_COLOR[label];
+            ctx.font       = `bold ${Math.floor(size * 0.55)}px Inter`;
+            ctx.textAlign  = "center"; ctx.textBaseline = "middle";
+            ctx.fillText(label === "U" ? "W" : label === "D" ? "Y" : label, px, py);
+        } else {
+            ctx.strokeStyle = "#ef4444";
+            ctx.lineWidth   = 2;
+            roundRect(ctx, x1, y1, size, size, 5);
+            ctx.stroke();
+            ctx.fillStyle = "#ef4444";
+            ctx.font = `bold ${Math.floor(size*0.55)}px Inter`;
+            ctx.textAlign = "center"; ctx.textBaseline = "middle";
+            ctx.fillText("?", px, py);
+        }
+    });
+}
+
+function roundRect(ctx, x, y, w, h, r) {
+    ctx.beginPath();
+    ctx.moveTo(x + r, y);
+    ctx.lineTo(x + w - r, y);
+    ctx.quadraticCurveTo(x + w, y, x + w, y + r);
+    ctx.lineTo(x + w, y + h - r);
+    ctx.quadraticCurveTo(x + w, y + h, x + w - r, y + h);
+    ctx.lineTo(x + r, y + h);
+    ctx.quadraticCurveTo(x, y + h, x, y + h - r);
+    ctx.lineTo(x, y + r);
+    ctx.quadraticCurveTo(x, y, x + r, y);
+    ctx.closePath();
+}
+
+// ============================================================
+// Mini grid update
+// ============================================================
+function updateMiniGrid(labels) {
+    labels.forEach((label, i) => {
+        const el = document.getElementById(`ms-${i}`);
+        if (!el) return;
+        if (label) {
+            el.style.background   = FACE_COLORS_CSS[label];
+            el.style.color        = FACE_TEXT_COLOR[label];
+            el.style.borderColor  = "rgba(255,255,255,.3)";
+            el.textContent = label === "U" ? "W" : label === "D" ? "Y" : label;
+        } else {
+            el.style.background  = "rgba(239,68,68,.1)";
+            el.style.color       = "#ef4444";
+            el.style.borderColor = "rgba(239,68,68,.4)";
+            el.textContent = "?";
+        }
+    });
+}
+
+// ============================================================
+// Instruction panel
+// ============================================================
+const FACE_FULL = {
+    "U": "White Face", "F": "Red Face", "R": "Blue Face",
+    "B": "Orange Face", "L": "Green Face", "D": "Yellow Face"
+};
+
+function updateInstructionPanel(idx) {
+    if (idx >= 6) {
+        document.getElementById("instructionCard").style.opacity = ".5";
+        return;
+    }
+    const [faceLabel, faceDesc] = FACE_NAMES[idx];
+    document.getElementById("faceNameText").textContent =
+        `Face ${idx + 1} / 6  –  ${FACE_FULL[faceLabel]}`;
+    document.getElementById("faceColorSwatch").style.background = FACE_COLORS_CSS[faceLabel];
+    document.getElementById("rotHint").textContent = ROTATION_HINTS[idx];
+
+    // Compass
+    const [top, bot, left, right] = FACE_ADJACENCY[idx];
+    const compassEl = document.getElementById("compassGrid");
+    compassEl.innerHTML = buildCompassHTML(faceLabel, top, bot, left, right);
+}
+
+function buildCompassHTML(cur, top, bot, left, right) {
+    const cell = (label, isCur) => {
+        const bg  = FACE_COLORS_CSS[label];
+        const txt = FACE_TEXT_COLOR[label];
+        const border = isCur ? "2px solid #6366f1" : "1.5px solid rgba(255,255,255,.12)";
+        const shadow = isCur ? "box-shadow:0 0 10px rgba(99,102,241,.5);" : "";
+        const ltr = label === "U" ? "W" : label === "D" ? "Y" : label;
+        return `<div class="compass-cell${isCur?' current':''}" style="background:${bg};color:${txt};border:${border};${shadow}" title="${FACE_FULL[label]}">${ltr}</div>`;
+    };
+    const empty = `<div class="compass-cell empty"></div>`;
+    return `
+        ${empty}${cell(top, false)}${empty}
+        ${cell(left, false)}${cell(cur, true)}${cell(right, false)}
+        ${empty}${cell(bot, false)}${empty}
+    `;
+}
+
+// ============================================================
+// Face dot progress
+// ============================================================
+function updateDots(captured) {
+    faceDots.forEach((dot, i) => {
+        dot.classList.remove("captured", "active");
+        if (i < captured) dot.classList.add("captured");
+        else if (i === captured) dot.classList.add("active");
+    });
+}
+
+// ============================================================
+// Capture action
+// ============================================================
+async function captureCurrentFace() {
+    if (faceIdx >= 6) return;
+    const undetected = liveLabels.filter(l => !l).length;
+    if (undetected > 1) {
+        showFlash(`${undetected} sticker(s) undetected – adjust cube position`, "warn");
+        return;
+    }
+
+    btnCapture.disabled = true;
+    // Get centre pixel for colour calibration
+    const pixels = samplePixels();
+    const center = pixels ? pixels[4] : { r: 128, g: 128, b: 128 };
+
+    try {
+        const res = await fetch("/save_face", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ labels: [...liveLabels], center })
+        });
+        const { count } = await res.json();
+
+        // Mark dot as captured
+        faceDots[faceIdx].classList.remove("active");
+        faceDots[faceIdx].classList.add("captured");
+        faceIdx++;
+        capturedCount = count;
+
+        if (faceIdx < 6) {
+            faceDots[faceIdx].classList.add("active");
+            updateInstructionPanel(faceIdx);
+            showFlash(`✓ Face ${count} / 6 captured`, "ok");
+            btnCapture.disabled = false;
+        } else {
+            // All 6 done – run solver
+            showFlash("All 6 faces captured – solving…", "ok");
+            await runSolver();
+        }
+        btnRedo.disabled = (capturedCount === 0);
+
+    } catch (err) {
+        showFlash("Network error – try again", "error");
+        btnCapture.disabled = false;
+    }
+}
+
+async function redoFace() {
+    if (capturedCount === 0) return;
+    try {
+        const res = await fetch("/redo_face", { method: "POST" });
+        const { count } = await res.json();
+        capturedCount = count;
+        faceIdx = count;
+        updateDots(faceIdx);
+        updateInstructionPanel(faceIdx);
+        document.getElementById("instructionCard").style.opacity = "1";
+        showFlash(`Removed last face – re-scan face ${faceIdx + 1}`, "warn");
+        btnCapture.disabled = false;
+        btnRedo.disabled = (capturedCount === 0);
+        // Ensure classify loop is running (it may have been paused at faceIdx==6)
+        startClassifyLoop();
+    } catch (_) {}
+}
+
+// ============================================================
+// Solver call
+// ============================================================
+async function runSolver() {
+    document.getElementById("solvingOverlay").classList.add("active");
+    try {
+        const res = await fetch("/solve", { method: "POST" });
+        const data = await res.json();
+        if (!res.ok || data.error) {
+            document.getElementById("solvingOverlay").classList.remove("active");
+            // Show the error, then reload the page for a clean start.
+            // (All 6 faces were submitted so partial redo won't help – full reset is safest.)
+            const msg = data.error || "Solver error – please re-scan.";
+            showError(msg + "  Restarting capture in 4 seconds…");
+            setTimeout(() => window.location.href = "/", 4000);
+            return;
+        }
+        // Redirect to solution page
+        window.location.href = "/solution";
+    } catch (err) {
+        document.getElementById("solvingOverlay").classList.remove("active");
+        showError("Network error when solving: " + err.message + "  Restarting in 4s…");
+        setTimeout(() => window.location.href = "/", 4000);
+    }
+}
+
+// ============================================================
+// Flash / error helpers
+// ============================================================
+let flashTimer = null;
+function showFlash(msg, type="ok") {
+    const colors = { ok: "#10b981", warn: "#fbbf24", error: "#f87171" };
+    flashMsg.textContent = msg;
+    flashMsg.style.color = colors[type] || "#fff";
+    if (flashTimer) clearTimeout(flashTimer);
+    flashTimer = setTimeout(() => { flashMsg.textContent = ""; }, 3000);
+}
+
+let toastTimer = null;
+function showError(msg) {
+    errorToast.textContent = msg;
+    errorToast.style.display = "block";
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { errorToast.style.display = "none"; }, 6000);
+}
+
+// ============================================================
+// Keyboard shortcuts
+// ============================================================
+document.addEventListener("keydown", e => {
+    if (e.code === "Space" && !btnCapture.disabled) {
+        e.preventDefault();
+        captureCurrentFace();
+    }
+    if ((e.code === "KeyC" || e.code === "KeyR") && !btnRedo.disabled) {
+        redoFace();
+    }
+});
+
+btnCapture.addEventListener("click", captureCurrentFace);
+btnRedo.addEventListener("click", redoFace);
+
+// ============================================================
+// Boot
+// ============================================================
+updateDots(0);
+updateInstructionPanel(0);
+initCamera();
+</script>
+</body>
+</html>

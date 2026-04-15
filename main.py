@@ -12,15 +12,21 @@ cube_dict = cube_cap.capture_cube()
 # Create Cube object
 cube = Cube(cube_dict)
 
-# # Check if the cube is already solved
-# if cube.is_solved():
-#     print("The cube is already solved!")
-#     exit()
+# Check if the cube is already solved
+if cube.is_solved():
+    print("The cube is already solved!")
+    exit()
 
 # Generate solution for the cube
 print("Generating solution for the cube")
 solver = SimpleSolver2(cube)
-solution = solver.solve()
+try:
+    solution = solver.solve()
+except RuntimeError as e:
+    print(f"\n[ERROR] Solver failed: {e}")
+    print("        This usually means the cube scan produced an invalid state.")
+    print("        Please re-run the program and re-scan all 6 faces carefully.")
+    exit(1)
 print("Solution found")
 
 # Show solution

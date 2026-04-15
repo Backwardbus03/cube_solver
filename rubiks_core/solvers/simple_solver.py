@@ -231,7 +231,14 @@ class SimpleSolver(CubeSolver):
         # Count corners already solved
         coincidences = self.__count_coincidences__()
 
+        iters = 0
         while coincidences != 4:
+            iters += 1
+            if iters > 16:
+                raise RuntimeError(
+                    "solve_second_corners: could not place all corners after 16 iterations. "
+                    "The cube state may be physically impossible (invalid capture)."
+                )
             if coincidences == 1:
                 # Rotate to get coincidence in the UFR corner
                 for _ in range(4):
@@ -251,7 +258,14 @@ class SimpleSolver(CubeSolver):
     def orientate_2nd_corners(self):
         # Rotate corner by corner
         # Check if all corners are oriented
+        iters = 0
         while not all(self.cube.cube_dict["U"][c][0] == "D" for c in up_corner_names):
+            iters += 1
+            if iters > 16:
+                raise RuntimeError(
+                    "orientate_2nd_corners: could not orient all corners after 16 iterations. "
+                    "The cube state may be physically impossible (invalid capture)."
+                )
             # Get a non oriented corner in the UFR corner
             for i in range(4):
                 if self.cube.cube_dict["U"]["FR"][0] != "D":
@@ -262,7 +276,14 @@ class SimpleSolver(CubeSolver):
             self.__orientate_2nd_corners__()
 
         # Rotate UP face to it's correct orientation
+        iters = 0
         while self.cube.cube_dict["U"]["F"][1] != self.cube.cube_dict["F"]["F"]:
+            iters += 1
+            if iters > 8:
+                raise RuntimeError(
+                    "orientate_2nd_corners (U face rotation): could not align U face after 8 rotations. "
+                    "The cube state may be physically impossible (invalid capture)."
+                )
             self.cube.move("U", 1)
 
     """
